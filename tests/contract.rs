@@ -73,7 +73,9 @@ async fn bootstrap_does_not_replay_history_and_delta_is_delivered_once() {
     assert!(bootstrap.cursor.is_some());
     assert_eq!(server.received_requests().await.unwrap().len(), 0);
 
-    let stamp = (chrono::Utc::now() + chrono::Duration::seconds(2)).to_rfc3339();
+    let stamp = (time::OffsetDateTime::now_utc() + time::Duration::seconds(2))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap();
     let body = json!({"data":{"issues":{"nodes":[{
         "id":"issue-1","identifier":"ENG-7","team":{"key":"ENG"},
         "history":{"nodes":[{"id":"history-1","createdAt":stamp,"fromState":{"name":"Todo"},"toState":{"name":"In Progress"},"fromAssignee":null,"toAssignee":null}]}

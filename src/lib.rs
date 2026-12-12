@@ -98,10 +98,18 @@ impl Linear {
                             .headers()
                             .get("retry-after")
                             .and_then(|v| v.to_str().ok())
-                            .and_then(|v| chrono::DateTime::parse_from_rfc2822(v).ok())
+                            .and_then(|v| {
+                                time::OffsetDateTime::parse(
+                                    v,
+                                    &time::format_description::well_known::Rfc2822,
+                                )
+                                .ok()
+                            })
                             .map(|t| {
-                                t.timestamp()
-                                    .saturating_sub(chrono::Utc::now().timestamp())
+                                t.unix_timestamp()
+                                    .saturating_sub(
+                                        time::OffsetDateTime::now_utc().unix_timestamp(),
+                                    )
                                     .max(0) as u64
                             })
                     })
@@ -310,9 +318,11 @@ impl Sep3415EventSource for Linear {
             .decode(cursor)
             .map_err(|_| Sep3415Error::InvalidCursor)?;
         let query_since = mark.ts_ms.saturating_sub(1_000);
-        let since = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(query_since as i64)
-            .ok_or(Sep3415Error::InvalidCursor)?
-            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let since =
+            time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(query_since) * 1_000_000)
+                .map_err(|_| Sep3415Error::InvalidCursor)?
+                .format(&time::format_description::well_known::Rfc3339)
+                .map_err(|_| Sep3415Error::InvalidCursor)?;
         let (query, variables) = if event_name == "issue.comment_mention" {
             (
                 "query($since:DateTime!){ comments(filter:{createdAt:{gt:$since}},first:100){nodes{id body createdAt issue{id identifier team{key}}}}}",
@@ -453,9 +463,12 @@ impl Sep3415EventSource for Linear {
 
 fn timestamp(value: &Value, field: &str) -> Option<(u64, String)> {
     let stamp = value.get(field)?.as_str()?;
-    let parsed = chrono::DateTime::parse_from_rfc3339(stamp).ok()?;
+    let parsed =
+        time::OffsetDateTime::parse(stamp, &time::format_description::well_known::Rfc3339).ok()?;
     Some((
-        parsed.timestamp_millis().try_into().ok()?,
-        parsed.to_rfc3339(),
+        u64::try_from(parsed.unix_timestamp_nanos() / 1_000_000).ok()?,
+        parsed
+            .format(&time::format_description::well_known::Rfc3339)
+            .ok()?,
     ))
 }
